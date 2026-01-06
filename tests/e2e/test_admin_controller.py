@@ -6,6 +6,7 @@ from commondao import connect
 from lessweb import Bridge
 from lessweb.ioc import APP_CONFIG_KEY
 from lessweb.utils import absolute_ref
+
 from main import load_environ
 from shared.error_middleware import error_middleware
 from shared.jwt_gateway import JwtGateway, JwtGatewayMiddleware
@@ -19,8 +20,8 @@ class TestAdminController:
     @pytest.fixture
     async def app_client(self, aiohttp_client):
         """Create test app with real database connection"""
-        load_environ()
         # Create Bridge instance with real config
+        load_environ()
         bridge = Bridge('config')
         bridge.beans(commondao_bean, redis_bean)
         # Register middlewares explicitly (not via scan)
@@ -80,6 +81,7 @@ class TestAdminController:
         test_data = test_admin_cleanup
         timestamp = test_data['timestamp']
         username = f"test_admin_{timestamp}"
+        nickname = f"nick_{timestamp}"
         password = "test_password_123"
 
         # Hash password using bcrypt
@@ -90,10 +92,11 @@ class TestAdminController:
         async with connect(**mysql_config) as db:
             # Use execute_mutation with explicit SQL to insert admin
             await db.execute_mutation(
-                '''INSERT INTO tbl_admin (username, password_hash, email, is_active)
-                   VALUES (:username, :password_hash, :email, :is_active)''',
+                '''INSERT INTO tbl_admin (username, nickname, password_hash, email, is_active)
+                   VALUES (:username, :nickname, :password_hash, :email, :is_active)''',
                 {
                     'username': username,
+                    'nickname': nickname,
                     'password_hash': password_hash,
                     'email': f"{username}@example.com",
                     'is_active': 1  # 1 for active, 0 for inactive
@@ -109,6 +112,7 @@ class TestAdminController:
         return {
             **test_data,
             'username': username,
+            'nickname': nickname,
             'password': password,
             'admin_id': admin_id
         }
@@ -180,6 +184,7 @@ class TestAdminController:
         client = test_data['client']
         timestamp = test_data['timestamp']
         username = f"test_admin_inactive_{timestamp}"
+        nickname = f"nick_inactive_{timestamp}"
         password = "test_password_123"
 
         # Create inactive admin
@@ -188,10 +193,11 @@ class TestAdminController:
 
         async with connect(**mysql_config) as db:
             await db.execute_mutation(
-                '''INSERT INTO tbl_admin (username, password_hash, email, is_active)
-                   VALUES (:username, :password_hash, :email, :is_active)''',
+                '''INSERT INTO tbl_admin (username, nickname, password_hash, email, is_active)
+                   VALUES (:username, :nickname, :password_hash, :email, :is_active)''',
                 {
                     'username': username,
+                    'nickname': nickname,
                     'password_hash': password_hash,
                     'email': f"{username}@example.com",
                     'is_active': 0  # 0 for inactive, 1 for active
@@ -218,6 +224,7 @@ class TestAdminController:
         test_data = create_test_admin
         client = test_data['client']
         username = test_data['username']
+        nickname = test_data['nickname']
         password = test_data['password']
 
         # First login to get token
@@ -240,6 +247,7 @@ class TestAdminController:
         # Verify response structure
         assert 'id' in data
         assert 'username' in data
+        assert 'nickname' in data
         assert 'email' in data
         assert 'is_active' in data
         assert 'create_time' in data
@@ -248,6 +256,7 @@ class TestAdminController:
         # Verify response content
         assert data['id'] == test_data['admin_id']
         assert data['username'] == username
+        assert data['nickname'] == nickname
         assert data['email'] == f"{username}@example.com"
         assert data['is_active'] is True
 
@@ -335,6 +344,363 @@ class TestAdminController:
 
         # Should be unauthorized (401) because Redis login state is gone
         assert resp.status == 401
+
+    @pytest.mark.asyncio
+    async def test_change_password_success(self, create_test_admin):
+        """Test changing password with correct old password"""
+        test_data = create_test_admin
+        client = test_data['client']
+        username = test_data['username']
+        old_password = test_data['password']
+        new_password = "new_test_password_456"
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': username,
+            'password': old_password
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        # Change password
+        resp = await client.put('/admin/change-password', json={
+            'oldPassword': old_password,
+            'newPassword': new_password,
+        }, headers={
+            'Authorization': f'Bearer {token}'
+        })
+        assert resp.status == 200
+        data = await resp.json()
+        assert data['success'] is True
+
+        # Old password should no longer work
+        resp_old = await client.post('/login/admin', json={
+            'username': username,
+            'password': old_password
+        })
+        assert resp_old.status == 400
+
+        # New password should work
+        resp_new = await client.post('/login/admin', json={
+            'username': username,
+            'password': new_password
+        })
+        assert resp_new.status == 200
+
+    @pytest.mark.asyncio
+    async def test_change_password_invalid_old_password(self, create_test_admin):
+        """Test changing password with wrong old password"""
+        test_data = create_test_admin
+        client = test_data['client']
+        username = test_data['username']
+        password = test_data['password']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': username,
+            'password': password
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        resp = await client.put('/admin/change-password', json={
+            'oldPassword': 'wrong_old_password',
+            'newPassword': 'new_test_password_456',
+        }, headers={
+            'Authorization': f'Bearer {token}'
+        })
+
+        assert resp.status == 400
+        resp_text = await resp.text()
+        assert 'Invalid old password' in resp_text
+
+    @pytest.mark.asyncio
+    async def test_create_admin_success(self, create_test_admin):
+        """Test creating a new admin"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        new_username = f"test_admin_created_{test_data['timestamp']}"
+        new_nickname = f"nick_created_{test_data['timestamp']}"
+        new_password = "created_password_123"
+        new_email = f"{new_username}@example.com"
+        test_data['track_creation'](new_username)
+
+        resp = await client.post('/admin/admins', json={
+            'username': new_username,
+            'nickname': new_nickname,
+            'password': new_password,
+            'email': new_email,
+            'is_active': True,
+        }, headers={
+            'Authorization': f'Bearer {token}'
+        })
+
+        assert resp.status == 200
+        data = await resp.json()
+        assert data['username'] == new_username
+        assert data['nickname'] == new_nickname
+        assert data['email'] == new_email
+        assert data['is_active'] is True
+        assert isinstance(data['id'], int)
+
+        # Newly created admin can login
+        login_new = await client.post('/login/admin', json={
+            'username': new_username,
+            'password': new_password
+        })
+        assert login_new.status == 200
+
+    @pytest.mark.asyncio
+    async def test_create_admin_username_exists(self, create_test_admin):
+        """Test creating admin when username already exists"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        existing_username = test_data['username']
+        resp = await client.post('/admin/admins', json={
+            'username': existing_username,
+            'nickname': 'duplicate_nick',
+            'password': 'some_password_123',
+            'email': f"{existing_username}@example.com",
+            'is_active': True,
+        }, headers={
+            'Authorization': f'Bearer {token}'
+        })
+
+        assert resp.status == 400
+        resp_text = await resp.text()
+        assert 'Username already exists' in resp_text
+
+    @pytest.mark.asyncio
+    async def test_create_admin_password_too_short(self, create_test_admin):
+        """Test creating admin with short password"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        new_username = f"test_admin_short_pwd_{test_data['timestamp']}"
+        resp = await client.post('/admin/admins', json={
+            'username': new_username,
+            'nickname': 'short_pwd_nick',
+            'password': '1234567',
+            'email': f"{new_username}@example.com",
+            'is_active': True,
+        }, headers={
+            'Authorization': f'Bearer {token}'
+        })
+
+        assert resp.status == 400
+        resp_text = await resp.text()
+        assert 'Password must be at least 8 characters' in resp_text
+
+    @pytest.mark.asyncio
+    async def test_get_admin_by_id_success(self, create_test_admin):
+        """Test getting admin detail by id"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        new_username = f"test_admin_detail_{test_data['timestamp']}"
+        new_nickname = f"nick_detail_{test_data['timestamp']}"
+        new_password = "detail_password_123"
+        test_data['track_creation'](new_username)
+
+        create_resp = await client.post('/admin/admins', json={
+            'username': new_username,
+            'nickname': new_nickname,
+            'password': new_password,
+            'email': f"{new_username}@example.com",
+            'is_active': True,
+        }, headers={'Authorization': f'Bearer {token}'})
+        assert create_resp.status == 200
+        created = await create_resp.json()
+
+        admin_id = created['id']
+        get_resp = await client.get(f'/admin/admins/{admin_id}', headers={'Authorization': f'Bearer {token}'})
+        assert get_resp.status == 200
+        detail = await get_resp.json()
+        assert detail['id'] == admin_id
+        assert detail['username'] == new_username
+        assert detail['nickname'] == new_nickname
+
+    @pytest.mark.asyncio
+    async def test_update_admin_by_id_success(self, create_test_admin):
+        """Test updating admin fields by id"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        original_username = f"test_admin_to_update_{test_data['timestamp']}"
+        original_nickname = f"nick_to_update_{test_data['timestamp']}"
+        password = "update_password_123"
+        test_data['track_creation'](original_username)
+
+        create_resp = await client.post('/admin/admins', json={
+            'username': original_username,
+            'nickname': original_nickname,
+            'password': password,
+            'email': f"{original_username}@example.com",
+            'is_active': True,
+        }, headers={'Authorization': f'Bearer {token}'})
+        assert create_resp.status == 200
+        created = await create_resp.json()
+        admin_id = created['id']
+
+        updated_username = f"test_admin_updated_{test_data['timestamp']}"
+        updated_nickname = f"nick_updated_{test_data['timestamp']}"
+        updated_email = f"{updated_username}@example.com"
+        test_data['track_creation'](updated_username)
+
+        update_resp = await client.put(f'/admin/admins/{admin_id}', json={
+            'username': updated_username,
+            'nickname': updated_nickname,
+            'email': updated_email,
+            'is_active': False,
+        }, headers={'Authorization': f'Bearer {token}'})
+        assert update_resp.status == 200
+        updated = await update_resp.json()
+        assert updated['id'] == admin_id
+        assert updated['username'] == updated_username
+        assert updated['nickname'] == updated_nickname
+        assert updated['email'] == updated_email
+        assert updated['is_active'] is False
+
+        # Login should fail due to inactive
+        login_inactive = await client.post('/login/admin', json={
+            'username': updated_username,
+            'password': password
+        })
+        assert login_inactive.status == 400
+
+        # Reactivate and verify login works
+        reactivate_resp = await client.put(f'/admin/admins/{admin_id}', json={
+            'is_active': True,
+        }, headers={'Authorization': f'Bearer {token}'})
+        assert reactivate_resp.status == 200
+
+        login_active = await client.post('/login/admin', json={
+            'username': updated_username,
+            'password': password
+        })
+        assert login_active.status == 200
+
+    @pytest.mark.asyncio
+    async def test_update_admin_username_exists(self, create_test_admin):
+        """Test updating admin username to an existing one"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        username1 = f"test_admin_u1_{test_data['timestamp']}"
+        username2 = f"test_admin_u2_{test_data['timestamp']}"
+        test_data['track_creation'](username1)
+        test_data['track_creation'](username2)
+
+        resp1 = await client.post('/admin/admins', json={
+            'username': username1,
+            'nickname': 'nick_u1',
+            'password': 'u1_password_123',
+            'email': f"{username1}@example.com",
+            'is_active': True,
+        }, headers={'Authorization': f'Bearer {token}'})
+        assert resp1.status == 200
+        admin1_id = (await resp1.json())['id']
+
+        resp2 = await client.post('/admin/admins', json={
+            'username': username2,
+            'nickname': 'nick_u2',
+            'password': 'u2_password_123',
+            'email': f"{username2}@example.com",
+            'is_active': True,
+        }, headers={'Authorization': f'Bearer {token}'})
+        assert resp2.status == 200
+
+        update_resp = await client.put(f'/admin/admins/{admin1_id}', json={
+            'username': username2,
+        }, headers={'Authorization': f'Bearer {token}'})
+        assert update_resp.status == 400
+        resp_text = await update_resp.text()
+        assert 'Username already exists' in resp_text
+
+    @pytest.mark.asyncio
+    async def test_delete_admin_by_id_success(self, create_test_admin):
+        """Test deleting admin by id"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        new_username = f"test_admin_delete_{test_data['timestamp']}"
+        test_data['track_creation'](new_username)
+
+        create_resp = await client.post('/admin/admins', json={
+            'username': new_username,
+            'nickname': 'nick_delete',
+            'password': 'delete_password_123',
+            'email': f"{new_username}@example.com",
+            'is_active': True,
+        }, headers={'Authorization': f'Bearer {token}'})
+        assert create_resp.status == 200
+        created = await create_resp.json()
+        admin_id = created['id']
+
+        del_resp = await client.delete(f'/admin/admins/{admin_id}', headers={'Authorization': f'Bearer {token}'})
+        assert del_resp.status == 200
+        assert (await del_resp.json())['success'] is True
+
+        get_resp = await client.get(f'/admin/admins/{admin_id}', headers={'Authorization': f'Bearer {token}'})
+        assert get_resp.status == 404
 
     @pytest.mark.asyncio
     async def test_default_admin_credentials(self, test_admin_cleanup):
@@ -445,3 +811,362 @@ class TestAdminController:
         me_data2 = await me_resp2.json()
         assert me_data1['id'] == me_data2['id']
         assert me_data1['username'] == me_data2['username']
+
+    @pytest.mark.asyncio
+    async def test_get_admins_basic_pagination(self, create_test_admin):
+        """Test basic pagination without filters"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        # Get admins with default pagination
+        resp = await client.get('/admin/admins', headers={
+            'Authorization': f'Bearer {token}'
+        })
+        assert resp.status == 200
+        data = await resp.json()
+
+        # Verify response structure
+        assert 'items' in data
+        assert 'offset' in data
+        assert 'size' in data
+        assert 'total' in data
+
+        # Verify pagination values
+        assert data['offset'] == 0
+        assert data['size'] == 10
+        assert isinstance(data['total'], int)
+        assert isinstance(data['items'], list)
+
+        # Verify items structure
+        if len(data['items']) > 0:
+            first_item = data['items'][0]
+            assert 'id' in first_item
+            assert 'username' in first_item
+            assert 'nickname' in first_item
+            assert 'email' in first_item
+            assert 'is_active' in first_item
+            assert 'create_time' in first_item
+            assert 'update_time' in first_item
+            # Ensure no password_hash in response
+            assert 'password_hash' not in first_item
+
+    @pytest.mark.asyncio
+    async def test_get_admins_with_pagination_params(self, create_test_admin):
+        """Test pagination with custom offset and size"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        # Create multiple test admins
+        created_usernames = []
+        for i in range(5):
+            new_username = f"test_admin_page_{test_data['timestamp']}_{i}"
+            created_usernames.append(new_username)
+            test_data['track_creation'](new_username)
+
+            await client.post('/admin/admins', json={
+                'username': new_username,
+                'nickname': f'nick_{i}',
+                'password': 'password_123',
+                'email': f'{new_username}@example.com',
+                'is_active': True,
+            }, headers={'Authorization': f'Bearer {token}'})
+
+        # Test first page
+        resp1 = await client.get('/admin/admins?offset=0&size=2', headers={
+            'Authorization': f'Bearer {token}'
+        })
+        assert resp1.status == 200
+        data1 = await resp1.json()
+        assert data1['offset'] == 0
+        assert data1['size'] == 2
+        assert len(data1['items']) <= 2
+
+        # Test second page
+        resp2 = await client.get('/admin/admins?offset=2&size=2', headers={
+            'Authorization': f'Bearer {token}'
+        })
+        assert resp2.status == 200
+        data2 = await resp2.json()
+        assert data2['offset'] == 2
+        assert data2['size'] == 2
+
+        # First and second page items should be different
+        if len(data1['items']) > 0 and len(data2['items']) > 0:
+            assert data1['items'][0]['id'] != data2['items'][0]['id']
+
+    @pytest.mark.asyncio
+    async def test_get_admins_filter_by_username(self, create_test_admin):
+        """Test filtering by username (fuzzy match)"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        # Create test admins with specific usernames
+        unique_prefix = f"filter_user_{test_data['timestamp']}"
+        usernames = [
+            f"{unique_prefix}_alice",
+            f"{unique_prefix}_bob",
+            f"{unique_prefix}_charlie"
+        ]
+
+        for username in usernames:
+            test_data['track_creation'](username)
+            await client.post('/admin/admins', json={
+                'username': username,
+                'nickname': f'nick_{username}',
+                'password': 'password_123',
+                'email': f'{username}@example.com',
+                'is_active': True,
+            }, headers={'Authorization': f'Bearer {token}'})
+
+        # Filter by partial username
+        resp = await client.get('/admin/admins?username=alice', headers={
+            'Authorization': f'Bearer {token}'
+        })
+        assert resp.status == 200
+        data = await resp.json()
+
+        # Should find alice
+        assert data['total'] >= 1
+        found_alice = any('alice' in item['username'] for item in data['items'])
+        assert found_alice is True
+
+    @pytest.mark.asyncio
+    async def test_get_admins_filter_by_nickname(self, create_test_admin):
+        """Test filtering by nickname (fuzzy match)"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        # Create test admin with unique nickname
+        unique_nickname = f"unique_nick_{test_data['timestamp']}"
+        test_username = f"test_admin_nick_{test_data['timestamp']}"
+        test_data['track_creation'](test_username)
+
+        await client.post('/admin/admins', json={
+            'username': test_username,
+            'nickname': unique_nickname,
+            'password': 'password_123',
+            'email': f'{test_username}@example.com',
+            'is_active': True,
+        }, headers={'Authorization': f'Bearer {token}'})
+
+        # Filter by partial nickname
+        search_term = unique_nickname[:10]
+        resp = await client.get(f'/admin/admins?nickname={search_term}', headers={
+            'Authorization': f'Bearer {token}'
+        })
+        assert resp.status == 200
+        data = await resp.json()
+
+        # Should find the admin with matching nickname
+        assert data['total'] >= 1
+        found = any(search_term in item['nickname'] for item in data['items'])
+        assert found is True
+
+    @pytest.mark.asyncio
+    async def test_get_admins_filter_by_email(self, create_test_admin):
+        """Test filtering by email (fuzzy match)"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        # Create test admin with unique email
+        test_username = f"test_admin_email_{test_data['timestamp']}"
+        unique_email = f"unique_{test_data['timestamp']}@example.com"
+        test_data['track_creation'](test_username)
+
+        await client.post('/admin/admins', json={
+            'username': test_username,
+            'nickname': 'email_nick',
+            'password': 'password_123',
+            'email': unique_email,
+            'is_active': True,
+        }, headers={'Authorization': f'Bearer {token}'})
+
+        # Filter by partial email
+        search_term = f"unique_{test_data['timestamp']}"
+        resp = await client.get(f'/admin/admins?email={search_term}', headers={
+            'Authorization': f'Bearer {token}'
+        })
+        assert resp.status == 200
+        data = await resp.json()
+
+        # Should find the admin with matching email
+        assert data['total'] >= 1
+        found = any(search_term in (item['email'] or '') for item in data['items'])
+        assert found is True
+
+    @pytest.mark.asyncio
+    async def test_get_admins_filter_by_is_active(self, create_test_admin):
+        """Test filtering by is_active status"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        # Create active admin
+        active_username = f"test_admin_active_{test_data['timestamp']}"
+        test_data['track_creation'](active_username)
+        await client.post('/admin/admins', json={
+            'username': active_username,
+            'nickname': 'active_nick',
+            'password': 'password_123',
+            'email': f'{active_username}@example.com',
+            'is_active': True,
+        }, headers={'Authorization': f'Bearer {token}'})
+
+        # Create inactive admin
+        inactive_username = f"test_admin_inactive_{test_data['timestamp']}"
+        test_data['track_creation'](inactive_username)
+        await client.post('/admin/admins', json={
+            'username': inactive_username,
+            'nickname': 'inactive_nick',
+            'password': 'password_123',
+            'email': f'{inactive_username}@example.com',
+            'is_active': False,
+        }, headers={'Authorization': f'Bearer {token}'})
+
+        # Filter by active=true
+        resp_active = await client.get('/admin/admins?is_active=true', headers={
+            'Authorization': f'Bearer {token}'
+        })
+        assert resp_active.status == 200
+        data_active = await resp_active.json()
+
+        # All items should be active
+        for item in data_active['items']:
+            assert item['is_active'] is True
+
+        # Filter by active=false
+        resp_inactive = await client.get('/admin/admins?is_active=false', headers={
+            'Authorization': f'Bearer {token}'
+        })
+        assert resp_inactive.status == 200
+        data_inactive = await resp_inactive.json()
+
+        # All items should be inactive
+        for item in data_inactive['items']:
+            assert item['is_active'] is False
+
+    @pytest.mark.asyncio
+    async def test_get_admins_multiple_filters(self, create_test_admin):
+        """Test using multiple filters together"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        # Create test admin
+        test_username = f"test_multi_{test_data['timestamp']}"
+        test_nickname = f"multi_nick_{test_data['timestamp']}"
+        test_data['track_creation'](test_username)
+
+        await client.post('/admin/admins', json={
+            'username': test_username,
+            'nickname': test_nickname,
+            'password': 'password_123',
+            'email': f'{test_username}@example.com',
+            'is_active': True,
+        }, headers={'Authorization': f'Bearer {token}'})
+
+        # Use multiple filters
+        resp = await client.get(
+            '/admin/admins?username=multi&is_active=true',
+            headers={'Authorization': f'Bearer {token}'}
+        )
+        assert resp.status == 200
+        data = await resp.json()
+
+        # All results should match both filters
+        for item in data['items']:
+            assert 'multi' in item['username']
+            assert item['is_active'] is True
+
+    @pytest.mark.asyncio
+    async def test_get_admins_no_auth(self, test_admin_cleanup):
+        """Test accessing get_admins without authentication"""
+        client = test_admin_cleanup['client']
+
+        # Try to access without token
+        resp = await client.get('/admin/admins')
+
+        # Should be unauthorized (401)
+        assert resp.status == 401
+
+    @pytest.mark.asyncio
+    async def test_get_admins_empty_result(self, create_test_admin):
+        """Test filtering with no matching results"""
+        test_data = create_test_admin
+        client = test_data['client']
+
+        # Login to get token
+        login_resp = await client.post('/login/admin', json={
+            'username': test_data['username'],
+            'password': test_data['password']
+        })
+        assert login_resp.status == 200
+        token = (await login_resp.json())['token']
+
+        # Search for non-existent username
+        resp = await client.get(
+            '/admin/admins?username=definitely_does_not_exist_99999',
+            headers={'Authorization': f'Bearer {token}'}
+        )
+        assert resp.status == 200
+        data = await resp.json()
+
+        # Should return empty list
+        assert data['total'] == 0
+        assert data['items'] == []
+        assert data['offset'] == 0
+        assert data['size'] == 10

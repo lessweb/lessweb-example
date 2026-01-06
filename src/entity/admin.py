@@ -11,8 +11,9 @@ class Admin(BaseModel):
     """
     id: Annotated[int, TableId('tbl_admin')]
     username: str
+    nickname: str
     password_hash: str
-    email: Optional[str]
+    email: Optional[str] = None
     is_active: bool
     create_time: datetime
     update_time: datetime
@@ -24,6 +25,7 @@ class AdminInsert(BaseModel):
     """
     id: Annotated[Optional[int], TableId('tbl_admin')] = None  # Auto-increment
     username: str
+    nickname: str
     password_hash: str
     email: Optional[str] = None
     is_active: bool = True
@@ -35,6 +37,7 @@ class AdminUpdate(BaseModel):
     """
     id: Annotated[Optional[int], TableId('tbl_admin')] = None
     username: Optional[str] = None
+    nickname: Optional[str] = None
     password_hash: Optional[str] = None
     email: Optional[str] = None
     is_active: Optional[bool] = None
@@ -59,7 +62,31 @@ class AdminInfoOutput(BaseModel):
     """管理员信息输出DTO（不包含敏感信息）"""
     id: int
     username: str
-    email: Optional[str]
+    nickname: str
+    email: Optional[str] = None
     is_active: bool
     create_time: datetime
     update_time: datetime
+
+
+class AdminChangePasswordInput(BaseModel):
+    """修改当前管理员密码请求DTO"""
+    oldPassword: str
+    newPassword: str
+
+
+class AdminCreateInput(BaseModel):
+    """创建管理员请求DTO"""
+    username: str
+    nickname: str
+    password: str
+    email: Optional[str] = None
+    is_active: bool = True
+
+
+class AdminUpdateInput(BaseModel):
+    """更新管理员请求DTO（部分字段可选）"""
+    username: Optional[str] = None
+    nickname: Optional[str] = None
+    email: Optional[str] = None
+    is_active: Optional[bool] = None
