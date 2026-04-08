@@ -92,14 +92,14 @@ class TestAdminController:
         async with connect(**mysql_config) as db:
             # Use execute_mutation with explicit SQL to insert admin
             await db.execute_mutation(
-                '''INSERT INTO tbl_admin (username, nickname, password_hash, email, is_active)
-                   VALUES (:username, :nickname, :password_hash, :email, :is_active)''',
+                '''INSERT INTO tbl_admin (username, nickname, passwordHash, email, isActive)
+                   VALUES (:username, :nickname, :passwordHash, :email, :isActive)''',
                 {
                     'username': username,
                     'nickname': nickname,
-                    'password_hash': password_hash,
+                    'passwordHash': password_hash,
                     'email': f"{username}@example.com",
-                    'is_active': 1  # 1 for active, 0 for inactive
+                    'isActive': 1  # 1 for active, 0 for inactive
                 }
             )
             # Commit the transaction to ensure data is persisted
@@ -136,12 +136,12 @@ class TestAdminController:
 
         # Verify response structure
         assert 'token' in data
-        assert 'admin_id' in data
+        assert 'adminId' in data
         assert 'username' in data
 
         # Verify response content
         assert data['username'] == username
-        assert data['admin_id'] == test_data['admin_id']
+        assert data['adminId'] == test_data['admin_id']
         assert isinstance(data['token'], str)
         assert len(data['token']) > 0
 
@@ -193,14 +193,14 @@ class TestAdminController:
 
         async with connect(**mysql_config) as db:
             await db.execute_mutation(
-                '''INSERT INTO tbl_admin (username, nickname, password_hash, email, is_active)
-                   VALUES (:username, :nickname, :password_hash, :email, :is_active)''',
+                '''INSERT INTO tbl_admin (username, nickname, passwordHash, email, isActive)
+                   VALUES (:username, :nickname, :passwordHash, :email, :isActive)''',
                 {
                     'username': username,
                     'nickname': nickname,
-                    'password_hash': password_hash,
+                    'passwordHash': password_hash,
                     'email': f"{username}@example.com",
-                    'is_active': 0  # 0 for inactive, 1 for active
+                    'isActive': 0  # 0 for inactive, 1 for active
                 }
             )
             # Commit the transaction to ensure data is persisted
@@ -249,19 +249,19 @@ class TestAdminController:
         assert 'username' in data
         assert 'nickname' in data
         assert 'email' in data
-        assert 'is_active' in data
-        assert 'create_time' in data
-        assert 'update_time' in data
+        assert 'isActive' in data
+        assert 'createTime' in data
+        assert 'updateTime' in data
 
         # Verify response content
         assert data['id'] == test_data['admin_id']
         assert data['username'] == username
         assert data['nickname'] == nickname
         assert data['email'] == f"{username}@example.com"
-        assert data['is_active'] is True
+        assert data['isActive'] is True
 
-        # Verify password_hash is NOT in response
-        assert 'password_hash' not in data
+        # Verify passwordHash is NOT in response
+        assert 'passwordHash' not in data
 
     @pytest.mark.asyncio
     async def test_get_admin_me_no_token(self, test_admin_cleanup):
@@ -439,7 +439,7 @@ class TestAdminController:
             'nickname': new_nickname,
             'password': new_password,
             'email': new_email,
-            'is_active': True,
+            'isActive': True,
         }, headers={
             'Authorization': f'Bearer {token}'
         })
@@ -449,7 +449,7 @@ class TestAdminController:
         assert data['username'] == new_username
         assert data['nickname'] == new_nickname
         assert data['email'] == new_email
-        assert data['is_active'] is True
+        assert data['isActive'] is True
         assert isinstance(data['id'], int)
 
         # Newly created admin can login
@@ -479,7 +479,7 @@ class TestAdminController:
             'nickname': 'duplicate_nick',
             'password': 'some_password_123',
             'email': f"{existing_username}@example.com",
-            'is_active': True,
+            'isActive': True,
         }, headers={
             'Authorization': f'Bearer {token}'
         })
@@ -508,7 +508,7 @@ class TestAdminController:
             'nickname': 'short_pwd_nick',
             'password': '1234567',
             'email': f"{new_username}@example.com",
-            'is_active': True,
+            'isActive': True,
         }, headers={
             'Authorization': f'Bearer {token}'
         })
@@ -541,7 +541,7 @@ class TestAdminController:
             'nickname': new_nickname,
             'password': new_password,
             'email': f"{new_username}@example.com",
-            'is_active': True,
+            'isActive': True,
         }, headers={'Authorization': f'Bearer {token}'})
         assert create_resp.status == 200
         created = await create_resp.json()
@@ -578,7 +578,7 @@ class TestAdminController:
             'nickname': original_nickname,
             'password': password,
             'email': f"{original_username}@example.com",
-            'is_active': True,
+            'isActive': True,
         }, headers={'Authorization': f'Bearer {token}'})
         assert create_resp.status == 200
         created = await create_resp.json()
@@ -593,7 +593,7 @@ class TestAdminController:
             'username': updated_username,
             'nickname': updated_nickname,
             'email': updated_email,
-            'is_active': False,
+            'isActive': False,
         }, headers={'Authorization': f'Bearer {token}'})
         assert update_resp.status == 200
         updated = await update_resp.json()
@@ -601,7 +601,7 @@ class TestAdminController:
         assert updated['username'] == updated_username
         assert updated['nickname'] == updated_nickname
         assert updated['email'] == updated_email
-        assert updated['is_active'] is False
+        assert updated['isActive'] is False
 
         # Login should fail due to inactive
         login_inactive = await client.post('/login/admin', json={
@@ -612,7 +612,7 @@ class TestAdminController:
 
         # Reactivate and verify login works
         reactivate_resp = await client.put(f'/admin/admins/{admin_id}', json={
-            'is_active': True,
+            'isActive': True,
         }, headers={'Authorization': f'Bearer {token}'})
         assert reactivate_resp.status == 200
 
@@ -646,7 +646,7 @@ class TestAdminController:
             'nickname': 'nick_u1',
             'password': 'u1_password_123',
             'email': f"{username1}@example.com",
-            'is_active': True,
+            'isActive': True,
         }, headers={'Authorization': f'Bearer {token}'})
         assert resp1.status == 200
         admin1_id = (await resp1.json())['id']
@@ -656,7 +656,7 @@ class TestAdminController:
             'nickname': 'nick_u2',
             'password': 'u2_password_123',
             'email': f"{username2}@example.com",
-            'is_active': True,
+            'isActive': True,
         }, headers={'Authorization': f'Bearer {token}'})
         assert resp2.status == 200
 
@@ -689,7 +689,7 @@ class TestAdminController:
             'nickname': 'nick_delete',
             'password': 'delete_password_123',
             'email': f"{new_username}@example.com",
-            'is_active': True,
+            'isActive': True,
         }, headers={'Authorization': f'Bearer {token}'})
         assert create_resp.status == 200
         created = await create_resp.json()
@@ -852,11 +852,11 @@ class TestAdminController:
             assert 'username' in first_item
             assert 'nickname' in first_item
             assert 'email' in first_item
-            assert 'is_active' in first_item
-            assert 'create_time' in first_item
-            assert 'update_time' in first_item
-            # Ensure no password_hash in response
-            assert 'password_hash' not in first_item
+            assert 'isActive' in first_item
+            assert 'createTime' in first_item
+            assert 'updateTime' in first_item
+            # Ensure no passwordHash in response
+            assert 'passwordHash' not in first_item
 
     @pytest.mark.asyncio
     async def test_get_admins_with_pagination_params(self, create_test_admin):
@@ -884,7 +884,7 @@ class TestAdminController:
                 'nickname': f'nick_{i}',
                 'password': 'password_123',
                 'email': f'{new_username}@example.com',
-                'is_active': True,
+                'isActive': True,
             }, headers={'Authorization': f'Bearer {token}'})
 
         # Test first page
@@ -939,7 +939,7 @@ class TestAdminController:
                 'nickname': f'nick_{username}',
                 'password': 'password_123',
                 'email': f'{username}@example.com',
-                'is_active': True,
+                'isActive': True,
             }, headers={'Authorization': f'Bearer {token}'})
 
         # Filter by partial username
@@ -978,7 +978,7 @@ class TestAdminController:
             'nickname': unique_nickname,
             'password': 'password_123',
             'email': f'{test_username}@example.com',
-            'is_active': True,
+            'isActive': True,
         }, headers={'Authorization': f'Bearer {token}'})
 
         # Filter by partial nickname
@@ -1018,7 +1018,7 @@ class TestAdminController:
             'nickname': 'email_nick',
             'password': 'password_123',
             'email': unique_email,
-            'is_active': True,
+            'isActive': True,
         }, headers={'Authorization': f'Bearer {token}'})
 
         # Filter by partial email
@@ -1036,7 +1036,7 @@ class TestAdminController:
 
     @pytest.mark.asyncio
     async def test_get_admins_filter_by_is_active(self, create_test_admin):
-        """Test filtering by is_active status"""
+        """Test filtering by isActive status"""
         test_data = create_test_admin
         client = test_data['client']
 
@@ -1056,7 +1056,7 @@ class TestAdminController:
             'nickname': 'active_nick',
             'password': 'password_123',
             'email': f'{active_username}@example.com',
-            'is_active': True,
+            'isActive': True,
         }, headers={'Authorization': f'Bearer {token}'})
 
         # Create inactive admin
@@ -1067,11 +1067,11 @@ class TestAdminController:
             'nickname': 'inactive_nick',
             'password': 'password_123',
             'email': f'{inactive_username}@example.com',
-            'is_active': False,
+            'isActive': False,
         }, headers={'Authorization': f'Bearer {token}'})
 
         # Filter by active=true
-        resp_active = await client.get('/admin/admins?is_active=true', headers={
+        resp_active = await client.get('/admin/admins?isActive=true', headers={
             'Authorization': f'Bearer {token}'
         })
         assert resp_active.status == 200
@@ -1079,10 +1079,10 @@ class TestAdminController:
 
         # All items should be active
         for item in data_active['items']:
-            assert item['is_active'] is True
+            assert item['isActive'] is True
 
         # Filter by active=false
-        resp_inactive = await client.get('/admin/admins?is_active=false', headers={
+        resp_inactive = await client.get('/admin/admins?isActive=false', headers={
             'Authorization': f'Bearer {token}'
         })
         assert resp_inactive.status == 200
@@ -1090,7 +1090,7 @@ class TestAdminController:
 
         # All items should be inactive
         for item in data_inactive['items']:
-            assert item['is_active'] is False
+            assert item['isActive'] is False
 
     @pytest.mark.asyncio
     async def test_get_admins_multiple_filters(self, create_test_admin):
@@ -1116,12 +1116,12 @@ class TestAdminController:
             'nickname': test_nickname,
             'password': 'password_123',
             'email': f'{test_username}@example.com',
-            'is_active': True,
+            'isActive': True,
         }, headers={'Authorization': f'Bearer {token}'})
 
         # Use multiple filters
         resp = await client.get(
-            '/admin/admins?username=multi&is_active=true',
+            '/admin/admins?username=multi&isActive=true',
             headers={'Authorization': f'Bearer {token}'}
         )
         assert resp.status == 200
@@ -1130,7 +1130,7 @@ class TestAdminController:
         # All results should match both filters
         for item in data['items']:
             assert 'multi' in item['username']
-            assert item['is_active'] is True
+            assert item['isActive'] is True
 
     @pytest.mark.asyncio
     async def test_get_admins_no_auth(self, test_admin_cleanup):

@@ -1,7 +1,7 @@
 .PHONY: lint-flake8 lint-mypy test lint test-all pyway-init pyway-migrate dump-openapi
 
 lint-flake8:
-	flake8 src shared tests main.py --count --show-source --statistics --extend-ignore=E501,W293
+	flake8 src shared tests main.py --count --show-source --statistics --extend-ignore=E501,W293,W503
 
 lint-mypy:
 	mypy src shared main.py

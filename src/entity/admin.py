@@ -12,11 +12,11 @@ class Admin(BaseModel):
     id: Annotated[int, TableId('tbl_admin')]
     username: str
     nickname: str
-    password_hash: str
+    passwordHash: str
     email: Optional[str] = None
-    is_active: bool
-    create_time: datetime
-    update_time: datetime
+    isActive: bool
+    createTime: datetime
+    updateTime: datetime
 
 
 class AdminInsert(BaseModel):
@@ -26,9 +26,9 @@ class AdminInsert(BaseModel):
     id: Annotated[Optional[int], TableId('tbl_admin')] = None  # Auto-increment
     username: str
     nickname: str
-    password_hash: str
+    passwordHash: str
     email: Optional[str] = None
-    is_active: bool = True
+    isActive: bool = True
 
 
 class AdminUpdate(BaseModel):
@@ -38,9 +38,9 @@ class AdminUpdate(BaseModel):
     id: Annotated[Optional[int], TableId('tbl_admin')] = None
     username: Optional[str] = None
     nickname: Optional[str] = None
-    password_hash: Optional[str] = None
+    passwordHash: Optional[str] = None
     email: Optional[str] = None
-    is_active: Optional[bool] = None
+    isActive: Optional[bool] = None
 
 
 # DTO Models
@@ -54,7 +54,7 @@ class AdminLoginInput(BaseModel):
 class AdminLoginOutput(BaseModel):
     """管理员登录响应DTO"""
     token: str
-    admin_id: int
+    adminId: int
     username: str
 
 
@@ -64,9 +64,9 @@ class AdminInfoOutput(BaseModel):
     username: str
     nickname: str
     email: Optional[str] = None
-    is_active: bool
-    create_time: datetime
-    update_time: datetime
+    isActive: bool
+    createTime: datetime
+    updateTime: datetime
 
 
 class AdminChangePasswordInput(BaseModel):
@@ -81,7 +81,7 @@ class AdminCreateInput(BaseModel):
     nickname: str
     password: str
     email: Optional[str] = None
-    is_active: bool = True
+    isActive: bool = True
 
 
 class AdminUpdateInput(BaseModel):
@@ -89,4 +89,4 @@ class AdminUpdateInput(BaseModel):
     username: Optional[str] = None
     nickname: Optional[str] = None
     email: Optional[str] = None
-    is_active: Optional[bool] = None
+    isActive: Optional[bool] = None

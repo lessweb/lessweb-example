@@ -57,12 +57,12 @@ async def login_admin(
     assert admin, 'Invalid username or password'
 
     # 验证账号是否激活
-    assert admin.is_active, 'Account is not active'
+    assert admin.isActive, 'Account is not active'
 
     # 验证密码
     assert bcrypt.checkpw(
         login_input.password.encode('utf-8'),
-        admin.password_hash.encode('utf-8')
+        admin.passwordHash.encode('utf-8')
     ), 'Invalid username or password'
 
     # 生成JWT token
@@ -80,7 +80,7 @@ async def login_admin(
     # 返回登录结果
     return AdminLoginOutput(
         token=token,
-        admin_id=admin.id,
+        adminId=admin.id,
         username=admin.username
     )
 
@@ -108,15 +108,15 @@ async def get_admin_me(current_admin: CurrentAdmin) -> Annotated[AdminInfoOutput
     # 通过 CurrentAdmin service 获取当前登录的管理员
     admin = await current_admin.get()
 
-    # 返回管理员信息（不包含 password_hash）
+    # 返回管理员信息（不包含 passwordHash）
     return AdminInfoOutput(
         id=admin.id,
         username=admin.username,
         nickname=admin.nickname,
         email=admin.email,
-        is_active=admin.is_active,
-        create_time=admin.create_time,
-        update_time=admin.update_time
+        isActive=admin.isActive,
+        createTime=admin.createTime,
+        updateTime=admin.updateTime
     )
 
 
@@ -159,7 +159,7 @@ async def change_password(
     admin = await current_admin.get()
     assert bcrypt.checkpw(
         change_password_input.oldPassword.encode('utf-8'),
-        admin.password_hash.encode('utf-8'),
+        admin.passwordHash.encode('utf-8'),
     ), 'Invalid old password'
 
     assert change_password_input.newPassword, 'newPassword is required'
@@ -171,8 +171,8 @@ async def change_password(
     ).decode('utf-8')
 
     updated_count = await dao.execute_mutation(
-        'update tbl_admin set password_hash=:password_hash where id=:id',
-        {'password_hash': new_password_hash, 'id': admin.id},
+        'update tbl_admin set passwordHash=:passwordHash where id=:id',
+        {'passwordHash': new_password_hash, 'id': admin.id},
     )
     if not updated_count:
         raise RuntimeError('Failed to update password')
@@ -233,9 +233,9 @@ async def create_admin(
         AdminInsert(
             username=create_input.username,
             nickname=create_input.nickname,
-            password_hash=password_hash,
+            passwordHash=password_hash,
             email=create_input.email,
-            is_active=create_input.is_active,
+            isActive=create_input.isActive,
         )
     )
     if not inserted:
@@ -248,9 +248,9 @@ async def create_admin(
         username=admin.username,
         nickname=admin.nickname,
         email=admin.email,
-        is_active=admin.is_active,
-        create_time=admin.create_time,
-        update_time=admin.update_time,
+        isActive=admin.isActive,
+        createTime=admin.createTime,
+        updateTime=admin.updateTime,
     )
 
 
@@ -294,9 +294,9 @@ async def get_admin_by_id(
         username=admin.username,
         nickname=admin.nickname,
         email=admin.email,
-        is_active=admin.is_active,
-        create_time=admin.create_time,
-        update_time=admin.update_time,
+        isActive=admin.isActive,
+        createTime=admin.createTime,
+        updateTime=admin.updateTime,
     )
 
 
@@ -362,8 +362,8 @@ async def update_admin_by_id(
         assert update_input.email and '@' in update_input.email, 'email is invalid'
         update_fields['email'] = update_input.email
 
-    if 'is_active' in fields_set:
-        update_fields['is_active'] = update_input.is_active
+    if 'isActive' in fields_set:
+        update_fields['isActive'] = update_input.isActive
 
     assert update_fields, 'No fields to update'
 
@@ -377,9 +377,9 @@ async def update_admin_by_id(
         username=admin.username,
         nickname=admin.nickname,
         email=admin.email,
-        is_active=admin.is_active,
-        create_time=admin.create_time,
-        update_time=admin.update_time,
+        isActive=admin.isActive,
+        createTime=admin.createTime,
+        updateTime=admin.updateTime,
     )
 
 
@@ -389,13 +389,13 @@ async def get_admins(
         username: Optional[str] = None,
         nickname: Optional[str] = None,
         email: Optional[str] = None,
-        is_active: Optional[bool] = None,
+        isActive: Optional[bool] = None,
         offset: int = 0,
         size: int = 10,
 ) -> Annotated[Paged[AdminInfoOutput], Get('/admin/admins')]:
     """
     summary: 分页查询管理员列表
-    description: 获取管理员列表，支持分页参数和筛选条件（username、nickname、email、is_active、offset、size）
+    description: 获取管理员列表，支持分页参数和筛选条件（username、nickname、email、isActive、offset、size）
     tags:
       - 管理员管理
     security:
@@ -419,7 +419,7 @@ async def get_admins(
         schema:
           type: string
         description: 邮箱筛选（模糊匹配）
-      - name: is_active
+      - name: isActive
         in: query
         required: false
         schema:
@@ -478,9 +478,9 @@ async def get_admins(
         where_clauses.append('email LIKE :email')
         params['email'] = f'%{email}%'
 
-    if is_active is not None:
-        where_clauses.append('is_active = :is_active')
-        params['is_active'] = is_active
+    if isActive is not None:
+        where_clauses.append('isActive = :isActive')
+        params['isActive'] = isActive
 
     # 构建WHERE子句
     where_sql = ' AND '.join(where_clauses) if where_clauses else '1=1'
